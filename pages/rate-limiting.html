@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Rate Limiting — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Session layer</span></div>
+  <div class="hero-tag lb2">Layer 02 &middot; Session Throttling</div>
+  <h1 class="hero-title">Rate limiting</h1>
+  <p class="hero-desc">Sliding window counters per user identity prevent automated bursts and sustained over-use — the foundation of session-layer abuse prevention.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Rate limiting counts how many requests a given identity has made in the last N seconds/minutes and rejects or throttles requests that exceed the threshold. It's the cheapest and most universal abuse control — zero ML inference, pure counter math.</p>
+    <p>Three design decisions determine how effective it is. First, <strong>what to key on</strong>. Keying on IP address is easy but defeated by VPNs, NAT, and shared office networks. Key on authenticated user ID first, fall back to a combination of IP + user agent for unauthenticated traffic. For high-value endpoints, key on all three independently and apply the strictest result.</p>
+    <p>Second, <strong>window shape</strong>. A fixed window (reset at the top of each minute) is gameable — a user can burst 2× the limit by sending half the requests in the last second of one window and half in the first second of the next. A sliding window counter is more accurate: count all requests in the true last-N-seconds window regardless of wall clock alignment.</p>
+    <p>Third, <strong>tiered limits</strong>. Separate burst from sustained: allow 10 requests/minute for momentary spikes but only 100 requests/hour for sustained use. This lets a user search quickly without being able to run an automated scraper at the same speed.</p>
+    <p>The response to a breach matters too. Hard-blocking with a <code>429 Too Many Requests</code> tells an attacker exactly where the ceiling is. Consider adding jitter (randomize the retry-after time), applying exponential backoff, or requiring CAPTCHA instead of refusing outright.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — sliding window visualizer</p>
+  <div class="viz-card">
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:14px">
+      <div style="flex:1;min-width:180px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">Window size (seconds)</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" id="win" min="5" max="60" value="20" step="5" oninput="redraw()">
+          <span class="mono" id="win-v" style="font-size:13px;min-width:28px">20s</span>
+        </div>
+      </div>
+      <div style="flex:1;min-width:180px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">Request limit</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" id="lim" min="3" max="30" value="10" step="1" oninput="redraw()">
+          <span class="mono" id="lim-v" style="font-size:13px;min-width:28px">10</span>
+        </div>
+      </div>
+    </div>
+    <canvas id="cvs" style="width:100%;height:160px;display:block;border-radius:var(--r);background:var(--s2)"></canvas>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn btn-primary" id="fire-btn" onclick="fireRequest()">Fire request</button>
+      <button class="btn" onclick="burstRequests()">Burst ×6</button>
+      <button class="btn" onclick="clearAll()">Clear</button>
+      <div style="flex:1"></div>
+      <span id="count-badge" class="risk-badge rb-safe" style="font-size:12px"><span class="risk-dot"></span><span id="count-txt">0 / 10 in window</span></span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var timestamps=[];
+
+function fireRequest(){
+  timestamps.push(Date.now());
+  redraw();
+}
+
+function burstRequests(){
+  var now=Date.now();
+  for(var i=0;i<6;i++) timestamps.push(now+i*80);
+  redraw();
+}
+
+function clearAll(){timestamps=[];redraw();}
+
+function redraw(){
+  var win=parseInt(document.getElementById('win').value)*1000;
+  var lim=parseInt(document.getElementById('lim').value);
+  document.getElementById('win-v').textContent=win/1000+'s';
+  document.getElementById('lim-v').textContent=lim;
+
+  var now=Date.now();
+  timestamps=timestamps.filter(function(t){return now-t<win+5000;});
+
+  var cvs=document.getElementById('cvs');
+  var W=cvs.offsetWidth,H=160;
+  var dpr=window.devicePixelRatio||1;
+  cvs.width=W*dpr;cvs.height=H*dpr;
+  var ctx=cvs.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+
+  var pL=8,pR=8,pT=20,pB=28;
+  var cW=W-pL-pR,cH=H-pT-pB;
+  var maxR=Math.max(lim*1.5,1);
+
+  // Sliding window counts for each second
+  var totalSec=win/1000;
+  var bars=[];
+  for(var s=0;s<totalSec;s++){
+    var secStart=now-win+s*1000;
+    var secEnd=secStart+1000;
+    var cnt=timestamps.filter(function(t){return t>=secStart&&t<secEnd;}).length;
+    bars.push(cnt);
+  }
+
+  var barW=cW/bars.length;
+  bars.forEach(function(cnt,i){
+    var x=pL+i*barW;
+    var bh=(cnt/maxR)*cH;
+    var exceeded=timestamps.filter(function(t){var ts=now-win+i*1000;return t>=ts&&t<ts+1000;}).length>0;
+    var winCount=timestamps.filter(function(t){return now-t<=(totalSec-i)*1000;}).length;
+    var overLimit=winCount>lim;
+    ctx.fillStyle=cnt===0?'rgba(99,179,237,0.1)':overLimit?'rgba(252,92,101,0.7)':'rgba(104,211,145,0.65)';
+    ctx.fillRect(x+1,pT+cH-bh,barW-2,bh);
+  });
+
+  // Threshold line
+  var threshY=pT+cH-(lim/maxR)*cH;
+  ctx.strokeStyle='rgba(237,137,54,0.7)';
+  ctx.lineWidth=1;
+  ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.moveTo(pL,threshY);ctx.lineTo(pL+cW,threshY);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font='11px monospace';ctx.fillStyle='rgba(237,137,54,0.9)';
+  ctx.fillText('limit: '+lim,pL+4,threshY-4);
+
+  // Axis labels
+  ctx.font='10px monospace';ctx.fillStyle='rgba(113,128,150,0.8)';
+  ctx.fillText('now',pL+cW-18,H-6);
+  ctx.fillText('-'+win/1000+'s',pL,H-6);
+
+  var inWindow=timestamps.filter(function(t){return now-t<win;}).length;
+  var exceeded=inWindow>lim;
+  var cb=document.getElementById('count-badge');
+  cb.className='risk-badge '+(exceeded?'rb-crit':inWindow>lim*0.7?'rb-warn':'rb-safe');
+  cb.innerHTML='<span class="risk-dot"></span>';
+  document.getElementById('count-txt').textContent=inWindow+' / '+lim+' in window'+(exceeded?' — LIMIT EXCEEDED':'');
+  cb.appendChild(document.getElementById('count-txt'));
+}
+
+setInterval(redraw,200);
+redraw();
+</script>
+</body>
+</html>

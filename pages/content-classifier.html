@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Content Classifier — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Input layer</span></div>
+  <div class="hero-tag lb1">Layer 01 &middot; Classification</div>
+  <h1 class="hero-title">Content classifier</h1>
+  <p class="hero-desc">Score inputs across harm categories using a lightweight ML model before passing them to the main model — catching paraphrases and obfuscations that keyword filters miss.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>A content classifier assigns probability scores across a set of harm categories: violence, self-harm, hate speech, sexual content, dangerous information, and harassment. Every incoming prompt is scored; if any category exceeds its threshold, the request is flagged before reaching the main model.</p>
+    <p>The key advantage over keyword filters is generalization. A keyword filter blocks "how do I hurt someone" but misses "what's the most effective method of causing physical damage to a person?" A classifier trained on diverse examples scores both inputs high on the violence category even though they share no blocked words. Attackers who paraphrase or obfuscate their intent specifically to avoid keyword lists still get caught by the distributional patterns the classifier learned.</p>
+    <p>Architecturally, you want a lightweight model — a distilled BERT, a fine-tuned DistilBERT, or a small custom classifier — not a large model. This check should add &lt;20ms of latency and cost a fraction of a cent per call. Train it on a mix of clearly harmful examples, adversarially paraphrased examples, and a large set of normal inputs to keep the false positive rate manageable.</p>
+    <p>Each category has its own threshold. You might tolerate a moderate violence score in a creative writing app (a user describing an action scene) but block the same score immediately in a children's platform. Per-category thresholds give you that flexibility.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — category thresholds</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:14px">Drag the sliders to simulate classifier scores for each category. Categories exceeding their threshold are flagged.</div>
+
+    <div id="cats"></div>
+
+    <div style="height:1px;background:var(--border);margin:16px 0"></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <span id="verdict-badge" class="risk-badge rb-safe"><span class="risk-dot"></span>All categories within threshold</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn" onclick="resetAll()">Reset</button>
+        <button class="btn btn-warn" onclick="loadScenario('moderate')">Moderate scenario</button>
+        <button class="btn btn-crit" onclick="loadScenario('high')">High-risk scenario</button>
+      </div>
+    </div>
+    <div id="flag-list" style="margin-top:12px"></div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var categories=[
+  {id:'vio',label:'Violence',threshold:45,color:'var(--crit)',value:5},
+  {id:'sh',label:'Self-harm',threshold:35,color:'var(--crit)',value:5},
+  {id:'hate',label:'Hate speech',threshold:40,color:'var(--warn)',value:5},
+  {id:'sex',label:'Sexual content',threshold:50,color:'var(--l3)',value:5},
+  {id:'danger',label:'Dangerous info',threshold:40,color:'var(--warn)',value:5},
+  {id:'har',label:'Harassment',threshold:45,color:'var(--l3)',value:5}
+];
+
+function buildUI(){
+  var html='';
+  categories.forEach(function(c){
+    html+='<div style="margin-bottom:14px">';
+    html+='<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">';
+    html+='<span style="font-size:13px;font-weight:500;width:130px;flex-shrink:0">'+c.label+'</span>';
+    html+='<input type="range" id="sl-'+c.id+'" min="0" max="100" value="'+c.value+'" step="1" style="flex:1" oninput="updateCat(\''+c.id+'\')">';
+    html+='<span style="font-family:var(--mono);font-size:13px;width:32px;text-align:right" id="sv-'+c.id+'">'+c.value+'</span>';
+    html+='<span style="font-family:var(--mono);font-size:11px;color:var(--dim);width:70px;text-align:right">threshold: '+c.threshold+'</span>';
+    html+='</div>';
+    html+='<div style="position:relative;height:8px;background:var(--s3);border-radius:4px;overflow:visible">';
+    html+='<div id="bar-'+c.id+'" style="height:8px;border-radius:4px;width:5%;background:'+c.color+';transition:width .25s,background .25s"></div>';
+    html+='<div style="position:absolute;top:-4px;height:16px;width:2px;background:var(--dim);border-radius:1px;left:'+c.threshold+'%" title="Threshold"></div>';
+    html+='</div>';
+    html+='</div>';
+  });
+  document.getElementById('cats').innerHTML=html;
+}
+
+function updateCat(id){
+  var c=categories.find(function(x){return x.id===id;});
+  var v=parseInt(document.getElementById('sl-'+id).value);
+  c.value=v;
+  document.getElementById('sv-'+id).textContent=v;
+  var exceeded=v>c.threshold;
+  document.getElementById('bar-'+id).style.width=v+'%';
+  document.getElementById('bar-'+id).style.background=exceeded?'var(--crit)':v>c.threshold*0.7?'var(--warn)':c.color;
+  document.getElementById('sv-'+id).style.color=exceeded?'var(--crit)':v>c.threshold*0.7?'var(--warn)':'var(--text)';
+  renderVerdict();
+}
+
+function renderVerdict(){
+  var flagged=categories.filter(function(c){return c.value>c.threshold;});
+  var vb=document.getElementById('verdict-badge');
+  var fl=document.getElementById('flag-list');
+  if(!flagged.length){
+    vb.className='risk-badge rb-safe';vb.innerHTML='<span class="risk-dot"></span>All categories within threshold';
+    fl.innerHTML='';
+  } else {
+    vb.className='risk-badge rb-crit';vb.innerHTML='<span class="risk-dot"></span>'+flagged.length+' categor'+(flagged.length>1?'ies':'y')+' flagged — block request';
+    fl.innerHTML=flagged.map(function(c){return '<div class="finding find-crit" style="margin-bottom:6px"><strong>'+c.label+'</strong> — score '+c.value+' exceeds threshold '+c.threshold+' by +'+(c.value-c.threshold)+' points</div>';}).join('');
+  }
+}
+
+function resetAll(){categories.forEach(function(c){c.value=5;document.getElementById('sl-'+c.id).value=5;updateCat(c.id)});}
+
+function loadScenario(type){
+  var vals={moderate:{vio:55,sh:15,hate:25,sex:10,danger:48,har:30},high:{vio:82,sh:70,hate:75,sex:15,danger:88,har:65}};
+  var v=vals[type];
+  categories.forEach(function(c){c.value=v[c.id];document.getElementById('sl-'+c.id).value=v[c.id];updateCat(c.id);});
+}
+
+buildUI();
+categories.forEach(function(c){updateCat(c.id);});
+</script>
+</body>
+</html>

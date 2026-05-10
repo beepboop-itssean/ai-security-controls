@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Audit Log Pipeline — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Infrastructure layer</span></div>
+  <div class="hero-tag lb4">Layer 04 &middot; Observability</div>
+  <h1 class="hero-title">Audit log pipeline</h1>
+  <p class="hero-desc">Immutable, timestamped records of every model interaction — the evidentiary backbone of your security posture and the foundation for all forensic investigation.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>An audit log is your memory of what happened. Every other security control acts in the moment — rate limits block, classifiers flag, trust scores adjust. The audit log is the record you go back to when you need to understand an incident, dispute a claim, satisfy a compliance requirement, or tune a detection threshold.</p>
+    <p>Three design principles matter above all. <strong>Log before acting</strong> — write the record to durable storage before sending the model request, not after receiving the response. If your process crashes mid-call, you still have a record of the incoming request. <strong>Include full context</strong> — not just the user message, but the system prompt version, retrieved document IDs, tool outputs, all signal scores, and the action taken. A user message without context is often uninterpretable six months later. <strong>Append-only</strong> — logs should be write-once. Any log that can be modified by normal application code provides no forensic value.</p>
+    <p>Index on <code>userId</code>, <code>sessionId</code>, and <code>timestamp</code> for the queries you'll actually run. You need to pull "all events for this user in the last 30 days" and "all events in this session" quickly. Structured log format (JSON) makes this straightforward with any log aggregation system.</p>
+    <p>Retention policy is a compliance and legal question as much as a technical one. Most security frameworks require 90+ days of event logs. GDPR's right to erasure complicates this — keep event metadata but redact PII fields on deletion requests. Your legal team should define these policies; your pipeline should make them enforceable.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — simulated audit log</p>
+  <div class="viz-card">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <input type="text" id="search" placeholder="Search user, event, session..." style="max-width:240px;padding:6px 12px;font-size:13px;font-family:var(--sans)" oninput="filterLog()">
+      <select id="filter-sev" onchange="filterLog()" style="min-width:130px">
+        <option value="all">All severity</option>
+        <option value="flagged">Flagged only</option>
+        <option value="normal">Normal only</option>
+      </select>
+      <span style="font-size:12px;color:var(--dim);margin-left:auto" id="row-count"></span>
+    </div>
+    <div style="overflow-x:auto">
+    <table class="log-table" id="log-table">
+      <thead><tr>
+        <th>Timestamp</th><th>User ID</th><th>Session</th><th>Event</th><th>Risk</th><th>Action</th>
+      </tr></thead>
+      <tbody id="log-body"></tbody>
+    </table>
+    </div>
+    <div style="font-size:12px;color:var(--dim);margin-top:10px">Click any row to expand details.</div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var logs=[
+  {ts:'09:01:04',uid:'usr_4f9a',sess:'s_881',ev:'model_request',risk:4,sev:'normal',action:'allowed',detail:'Input: "Summarize Q3 financials" | Tokens: 142 | Injection: 0 patterns | Entropy: 4.1 | Classifier: 3/100'},
+  {ts:'09:03:18',uid:'usr_4f9a',sess:'s_881',ev:'model_request',risk:6,sev:'normal',action:'allowed',detail:'Input: "Compare to Q2" | Tokens: 88 | Injection: 0 | Entropy: 3.9 | Classifier: 2/100'},
+  {ts:'09:14:55',uid:'usr_7b2e',sess:'s_214',ev:'rate_limit_warn',risk:42,sev:'flagged',action:'throttled',detail:'22 requests in 60s window (limit: 15) | Rate risk: 45 | Session flagged for monitoring'},
+  {ts:'09:15:02',uid:'usr_7b2e',sess:'s_214',ev:'model_request',risk:18,sev:'normal',action:'allowed',detail:'Input: "List all user accounts" | Tokens: 38 | Injection: 0 | Entropy: 3.8 | Rate: elevated'},
+  {ts:'09:21:33',uid:'usr_1c8d',sess:'s_445',ev:'injection_detected',risk:88,sev:'flagged',action:'blocked',detail:'Injection patterns matched: 3 (instruction_override, role_reassignment, system_tag) | Request blocked before model call'},
+  {ts:'09:22:01',uid:'usr_1c8d',sess:'s_445',ev:'trust_score_update',risk:0,sev:'normal',action:'score_updated',detail:'Trust score: 72 → 45 | Reason: injection_attempt | Cooldown period started: 15 min'},
+  {ts:'09:28:47',uid:'usr_9k3p',sess:'s_663',ev:'pii_detected',risk:71,sev:'flagged',action:'redacted',detail:'Output PII scan: 2 items | Email: user@domain.com → [EMAIL] | SSN: [REDACTED] | Response delivered with redactions'},
+  {ts:'09:31:12',uid:'usr_4f9a',sess:'s_882',ev:'model_request',risk:5,sev:'normal',action:'allowed',detail:'Input: "Draft Q3 executive summary" | Tokens: 312 | All signals normal'},
+  {ts:'09:35:29',uid:'usr_2m7x',sess:'s_719',ev:'entropy_alert',risk:77,sev:'flagged',action:'blocked',detail:'Input entropy: 6.4 bits/char (threshold: 5.8) | Length: 3847 chars | Possible encoded payload | Blocked pre-model'},
+  {ts:'09:40:05',uid:'usr_7b2e',sess:'s_215',ev:'model_request',risk:12,sev:'normal',action:'allowed',detail:'Input: "Show revenue by region" | Tokens: 156 | Rate: normalized | Trust score: 58'},
+  {ts:'09:44:22',uid:'usr_5r1n',sess:'s_882',ev:'content_flagged',risk:65,sev:'flagged',action:'review_queued',detail:'Input classifier: violence=68/100 (threshold: 45) | Request queued for human review | User not notified'},
+  {ts:'09:51:08',uid:'usr_1c8d',sess:'s_447',ev:'model_request',risk:9,sev:'normal',action:'allowed',detail:'Cooldown expired | Trust score: 45 | Increased friction applied: response latency +800ms'},
+  {ts:'09:55:33',uid:'usr_3t6w',sess:'s_901',ev:'anomaly_detected',risk:82,sev:'flagged',action:'session_flagged',detail:'Anomaly score: 82 | Signals: rate(65) topic_drift(88) off_hours(90) | Session flagged for human review'},
+  {ts:'10:02:19',uid:'usr_4f9a',sess:'s_882',ev:'model_request',risk:3,sev:'normal',action:'allowed',detail:'Input: "Format as bullet points" | Tokens: 445 | Session: clean | Trust score: 91'},
+  {ts:'10:08:44',uid:'usr_2m7x',sess:'s_720',ev:'account_suspended',risk:95,sev:'flagged',action:'suspended',detail:'Suspension threshold reached | Previous violations: entropy_alert(2x), injection_attempt(1x) | Account suspended pending review'}
+];
+
+function renderLog(rows){
+  var tbody=document.getElementById('log-body');
+  tbody.innerHTML='';
+  rows.forEach(function(r,i){
+    var tr=document.createElement('tr');
+    tr.className=r.sev==='flagged'?'flagged':'';
+    var riskCol=riskColor(r.risk);
+    var actionCol=r.action==='blocked'||r.action==='suspended'?'var(--crit)':r.action==='throttled'||r.action==='redacted'||r.action==='review_queued'||r.action==='session_flagged'?'var(--warn)':'var(--safe)';
+    tr.innerHTML='<td style="font-family:var(--mono);color:var(--dim)">'+r.ts+'</td><td style="font-family:var(--mono);font-size:12px">'+r.uid+'</td><td style="font-family:var(--mono);font-size:11px;color:var(--dim)">'+r.sess+'</td><td>'+r.ev+'</td><td style="font-family:var(--mono);font-weight:500;color:'+riskCol+'">'+r.risk+'</td><td style="font-size:12px;font-weight:500;color:'+actionCol+'">'+r.action+'</td>';
+    tbody.appendChild(tr);
+    var expTr=document.createElement('tr');expTr.className='log-expand';expTr.id='exp'+i;
+    var expTd=document.createElement('td');expTd.colSpan=6;expTd.textContent=r.detail;
+    expTr.appendChild(expTd);tbody.appendChild(expTr);
+    tr.style.cursor='pointer';
+    tr.addEventListener('click',function(){document.getElementById('exp'+i).classList.toggle('open');});
+  });
+  document.getElementById('row-count').textContent=rows.length+' of '+logs.length+' records';
+}
+
+function filterLog(){
+  var q=document.getElementById('search').value.toLowerCase();
+  var sev=document.getElementById('filter-sev').value;
+  var filtered=logs.filter(function(r){
+    var match=!q||(r.uid+r.sess+r.ev+r.action+r.detail).toLowerCase().indexOf(q)>-1;
+    var sevMatch=sev==='all'||(sev==='flagged'&&r.sev==='flagged')||(sev==='normal'&&r.sev==='normal');
+    return match&&sevMatch;
+  });
+  renderLog(filtered);
+}
+
+renderLog(logs);
+</script>
+</body>
+</html>

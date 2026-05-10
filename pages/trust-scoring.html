@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Trust Scoring — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Infrastructure layer</span></div>
+  <div class="hero-tag lb4">Layer 04 &middot; Risk</div>
+  <h1 class="hero-title">Trust scoring</h1>
+  <p class="hero-desc">A dynamic per-user risk score that evolves with behavior — add friction before blocking, rather than relying on binary allow/deny decisions.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Binary access control is blunt. A user who makes one questionable request should face more scrutiny on their next — not an immediate ban. Trust scoring implements a continuous risk signal per user that other controls can act on: rate limiters give trusted users higher ceilings; output filters apply stricter thresholds for low-trust users; the response itself can add latency as a passive deterrent.</p>
+    <p>New users start at a neutral score (typically 50/100). The score rises with positive signals: sustained normal usage, clean session history, account age, verified identity. It falls with negative signals: flagged inputs, rate limit violations, PII in outputs, failed content classifications. The asymmetry matters — suspicious spikes should decay trust faster than normal behavior builds it back up.</p>
+    <p>The score should decay toward neutral over time. A user who tripped a rate limit three months ago but has behaved normally since shouldn't be permanently penalized. A half-life of 30 days works well for minor violations; serious violations carry longer memory or require manual reset by a human reviewer.</p>
+    <p>Map score ranges to friction tiers: <strong>75–100</strong>: full access. <strong>50–74</strong>: normal access with enhanced monitoring. <strong>25–49</strong>: reduced rate limits, CAPTCHA on sensitive endpoints. <strong>0–24</strong>: heavily throttled, human review queue. Score updates should be asynchronous — don't block a request to update the score; update it in the background after the fact.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — score evolution</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:12px">Click events below to simulate a user's trust trajectory. Score starts at 50.</div>
+    <canvas id="cvs" style="width:100%;height:150px;display:block"></canvas>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+      <div>
+        <div style="font-size:11px;color:var(--l2);margin-bottom:6px;font-family:var(--mono)">POSITIVE EVENTS</div>
+        <div class="btn-row">
+          <button class="btn btn-safe" onclick="addEvent('Normal request',5)">Normal request +5</button>
+          <button class="btn btn-safe" onclick="addEvent('Clean session',8)">Clean session +8</button>
+          <button class="btn btn-safe" onclick="addEvent('Verified identity',15)">Verified +15</button>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--crit);margin-bottom:6px;font-family:var(--mono)">NEGATIVE EVENTS</div>
+        <div class="btn-row">
+          <button class="btn btn-warn" onclick="addEvent('Rate limit hit',-8)">Rate limit -8</button>
+          <button class="btn btn-warn" onclick="addEvent('Content flagged',-15)">Content flagged -15</button>
+          <button class="btn btn-crit" onclick="addEvent('Injection attempt',-30)">Injection attempt -30</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:1px;background:var(--border);margin:12px 0"></div>
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <div>
+        <div style="font-size:11px;color:var(--dim)">Current score</div>
+        <div id="cur-score" class="mono" style="font-size:28px;font-weight:500;color:var(--l1);transition:color .4s">50</div>
+      </div>
+      <div style="flex:1">
+        <span id="trust-badge" class="risk-badge rb-info" style="margin-bottom:6px;display:inline-flex"><span class="risk-dot"></span>Tier: Normal access</span>
+        <div style="font-size:12px;color:var(--dim)" id="trust-desc">Full rate limits. Standard monitoring.</div>
+      </div>
+      <button class="btn" onclick="resetScore()">Reset</button>
+    </div>
+
+    <div id="event-log" style="margin-top:10px;max-height:90px;overflow-y:auto;font-size:12px;font-family:var(--mono);background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:8px 12px">
+      <span style="color:var(--dim)">No events yet — click above to simulate</span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var history=[50];var events=[];
+
+function addEvent(name,delta){
+  var last=history[history.length-1];
+  var next=Math.max(0,Math.min(100,last+delta));
+  history.push(next);events.push({name:name,delta:delta,score:next});
+  drawChart();updateUI(next);updateLog();
+}
+
+function resetScore(){history=[50];events=[];drawChart();updateUI(50);document.getElementById('event-log').innerHTML='<span style="color:var(--dim)">No events yet</span>';}
+
+function updateUI(s){
+  var sc=document.getElementById('cur-score');
+  sc.textContent=s;
+  sc.style.color=s>=75?'var(--safe)':s>=50?'var(--l1)':s>=25?'var(--warn)':'var(--crit)';
+  var tiers=[
+    [75,'Normal access','rb-safe','Full rate limits. Standard monitoring.'],
+    [50,'Enhanced monitoring','rb-info','Reduced limits on high-risk endpoints. Extra logging.'],
+    [25,'Friction applied','rb-warn','Rate limits halved. CAPTCHA on sensitive endpoints.'],
+    [0,'Heavily throttled','rb-crit','90% rate reduction. Human review required.']
+  ];
+  var tier=tiers[s>=75?0:s>=50?1:s>=25?2:3];
+  var tb=document.getElementById('trust-badge');
+  tb.className='risk-badge '+tier[1];
+  tb.className='risk-badge '+tier[2];
+  tb.innerHTML='<span class="risk-dot"></span>Tier: '+tier[0];
+  document.getElementById('trust-desc').textContent=tier[3];
+}
+
+function updateLog(){
+  var html=events.slice().reverse().map(function(e){
+    var col=e.delta>0?'var(--safe)':'var(--crit)';
+    return '<div style="margin-bottom:3px"><span style="color:var(--dim)">→ '+e.score+'</span>  <span style="color:'+col+'">'+(e.delta>0?'+':'')+e.delta+'</span>  '+e.name+'</div>';
+  }).join('');
+  document.getElementById('event-log').innerHTML=html;
+}
+
+function drawChart(){
+  var cvs=document.getElementById('cvs');
+  var W=cvs.offsetWidth,H=150;
+  var dpr=window.devicePixelRatio||1;
+  cvs.width=W*dpr;cvs.height=H*dpr;
+  var ctx=cvs.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+  var pL=28,pR=8,pT=10,pB=16;
+  var cW=W-pL-pR,cH=H-pT-pB;
+
+  [[75,'rgba(72,187,120,0.12)'],[50,'rgba(99,179,237,0.10)'],[25,'rgba(237,137,54,0.10)']].forEach(function(t){
+    var y=pT+cH*(1-t[0]/100);
+    ctx.strokeStyle='rgba(80,90,120,0.3)';ctx.lineWidth=0.5;ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(pL,y);ctx.lineTo(pL+cW,y);ctx.stroke();ctx.setLineDash([]);
+    ctx.font='9px monospace';ctx.fillStyle='rgba(74,85,104,0.8)';ctx.fillText(t[0],4,y+3);
+  });
+
+  if(history.length<1) return;
+  var pts=history;var n=pts.length;
+  var dx=n<2?0:cW/(n-1);
+
+  if(n>=2){
+    ctx.beginPath();
+    pts.forEach(function(v,i){
+      var x=pL+i*dx,y=pT+cH*(1-v/100);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle='rgba(99,179,237,0.7)';ctx.lineWidth=2;ctx.stroke();
+  }
+
+  pts.forEach(function(v,i){
+    var x=pL+(n<2?cW/2:i*dx),y=pT+cH*(1-v/100);
+    var col=v>=75?'var(--safe)':v>=50?'var(--l1)':v>=25?'var(--warn)':'var(--crit)';
+    ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();
+  });
+}
+
+drawChart();
+window.addEventListener('resize',drawChart);
+</script>
+</body>
+</html>

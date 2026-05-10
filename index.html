@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Know your AI security controls</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+
+<main>
+<div class="container">
+
+<div class="index-hero">
+  <div class="index-hero-label">// ai security reference</div>
+  <h1 class="index-hero-title">Know <span class="index-hero-em">(and stop wondering about)</span> your AI security controls</h1>
+  <p class="index-hero-sub">Twelve interactive explainers covering every layer of defense for production AI apps — from input filtering to operational response.</p>
+  <div class="index-hero-cta">
+    <a href="dashboard.html" class="btn btn-primary">Open signal dashboard &rarr;</a>
+  </div>
+</div>
+
+<div class="layer-section">
+  <div class="layer-header">
+    <span class="lbadge lb1">Layer 01</span>
+    <span class="layer-title">Input validation &amp; prompt controls</span>
+    <span class="layer-sub">Intercept malicious inputs before the model sees them</span>
+  </div>
+  <div class="chip-grid">
+    <a href="pages/prompt-injection.html" class="chip cl1">
+      <div class="chip-layer">Input · Detection</div>
+      <div class="chip-title">Prompt injection guard</div>
+      <div class="chip-desc">Detect attempts to override system instructions or hijack model behavior.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/length-entropy.html" class="chip cl1">
+      <div class="chip-layer">Input · Analysis</div>
+      <div class="chip-title">Length &amp; entropy checks</div>
+      <div class="chip-desc">Flag encoded payloads, stuffed prompts, and robotic repetition via information density.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/content-classifier.html" class="chip cl1">
+      <div class="chip-layer">Input · Classification</div>
+      <div class="chip-title">Content classifier</div>
+      <div class="chip-desc">Score inputs across harm categories before they reach the main model.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+  </div>
+</div>
+
+<div class="layer-section">
+  <div class="layer-header">
+    <span class="lbadge lb2">Layer 02</span>
+    <span class="layer-title">Session &amp; behavioural analytics</span>
+    <span class="layer-sub">Track patterns over time to catch systematic abuse</span>
+  </div>
+  <div class="chip-grid">
+    <a href="pages/rate-limiting.html" class="chip cl2">
+      <div class="chip-layer">Session · Throttling</div>
+      <div class="chip-title">Rate limiting</div>
+      <div class="chip-desc">Sliding window counters prevent automated bursts and sustained over-use.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/anomaly-detection.html" class="chip cl2">
+      <div class="chip-layer">Session · Statistics</div>
+      <div class="chip-title">Anomaly detection</div>
+      <div class="chip-desc">Build a baseline of normal usage and score every session against it.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/intent-drift.html" class="chip cl2">
+      <div class="chip-layer">Session · NLP</div>
+      <div class="chip-title">Intent drift detection</div>
+      <div class="chip-desc">Monitor how conversation topic shifts across turns to catch slow-probe attacks.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+  </div>
+</div>
+
+<div class="layer-section">
+  <div class="layer-header">
+    <span class="lbadge lb3">Layer 03</span>
+    <span class="layer-title">Output filtering &amp; guardrails</span>
+    <span class="layer-sub">Inspect model responses before they reach the user</span>
+  </div>
+  <div class="chip-grid">
+    <a href="pages/pii-scanner.html" class="chip cl3">
+      <div class="chip-layer">Output · Privacy</div>
+      <div class="chip-title">PII / data leak scanner</div>
+      <div class="chip-desc">Regex and NER to catch emails, SSNs, API keys, and domain-specific secrets in responses.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/toxicity-filter.html" class="chip cl3">
+      <div class="chip-layer">Output · Safety</div>
+      <div class="chip-title">Toxicity filter</div>
+      <div class="chip-desc">Category-level classification of responses for hate speech, threats, and harmful content.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/grounding-check.html" class="chip cl3">
+      <div class="chip-layer">Output · RAG</div>
+      <div class="chip-title">Grounding check</div>
+      <div class="chip-desc">Verify response claims are supported by retrieved context, not hallucinated.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+  </div>
+</div>
+
+<div class="layer-section">
+  <div class="layer-header">
+    <span class="lbadge lb4">Layer 04</span>
+    <span class="layer-title">Infrastructure &amp; operational controls</span>
+    <span class="layer-sub">Enforce access, observe usage, and respond to incidents</span>
+  </div>
+  <div class="chip-grid">
+    <a href="pages/audit-log.html" class="chip cl4">
+      <div class="chip-layer">Infra · Observability</div>
+      <div class="chip-title">Audit log pipeline</div>
+      <div class="chip-desc">Immutable, timestamped records of every exchange — the evidentiary backbone.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/trust-scoring.html" class="chip cl4">
+      <div class="chip-layer">Infra · Risk</div>
+      <div class="chip-title">Trust scoring</div>
+      <div class="chip-desc">Dynamic per-user risk score that evolves with behavior — add friction before blocking.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+    <a href="pages/abuse-response.html" class="chip cl4">
+      <div class="chip-layer">Infra · Enforcement</div>
+      <div class="chip-title">Abuse response</div>
+      <div class="chip-desc">Tiered escalation from warn to suspend — automated up to a point, then human review.</div>
+      <span class="chip-arrow">&#8599;</span>
+    </a>
+  </div>
+</div>
+
+<div class="cta-card">
+  <div>
+    <div class="cta-title">Not sure which controls matter most for your app?</div>
+    <div class="cta-sub">Dial in all 12 signals on the dashboard and see your combined risk verdict in real time.</div>
+  </div>
+  <a href="dashboard.html" class="btn btn-primary" style="flex-shrink:0">Open dashboard &rarr;</a>
+</div>
+
+</div>
+</main>
+
+<script src="js/nav.js"></script>
+<script>renderNav('home','');</script>
+</body>
+</html>

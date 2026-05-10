@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Abuse Response — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Infrastructure layer</span></div>
+  <div class="hero-tag lb4">Layer 04 &middot; Enforcement</div>
+  <h1 class="hero-title">Abuse response</h1>
+  <p class="hero-desc">Tiered escalation from warn to suspend — automated for lower tiers, human review for higher ones — with every decision logged for audit and threshold tuning.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Detection without response is just monitoring. The abuse response system translates signals from all other layers into enforcement actions, using tiered escalation to match the response to the severity without over-reacting to single events or under-reacting to sustained abuse.</p>
+    <p>A five-tier ladder works well for most apps. <strong>Tier 1 — Log &amp; score:</strong> The signal is noted, added to the trust score, and logged. No visible friction. Appropriate for a single mild anomaly. <strong>Tier 2 — Throttle:</strong> Artificial latency is added to responses (500ms–2s), rate limits are tightened for this session. The user experiences slowness but isn't blocked. <strong>Tier 3 — Challenge:</strong> A CAPTCHA or step-up authentication is required before the next request. Automated bots fail here; legitimate users succeed. <strong>Tier 4 — Suspend:</strong> The current session is terminated. A fresh login is required. Generates a human review ticket. <strong>Tier 5 — Ban:</strong> The account is blocked. Associated identifiers (IP, device fingerprint) are flagged. Generates an incident report.</p>
+    <p>Tiers 1–3 operate automatically without human review. Tiers 4–5 should generate a human review ticket and ideally not be applied until a human confirms. The friction of human review is a feature: it prevents automated over-blocking and creates accountability for irreversible actions.</p>
+    <p>Critically, all enforcement decisions must be logged with the triggering signals. This data lets you tune thresholds over time, understand your false positive rate, and defend enforcement decisions if challenged by a user. An audit trail of "we suspended this account because X, Y, Z signals all fired within a 10-minute window" is very different from "the system suspended it."</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — escalation simulator</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:14px">Set the current signal levels. The system determines which escalation tier fires.</div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:5px">Injection patterns detected</div>
+        <select id="sig-inj" onchange="evaluate()">
+          <option value="0">None</option>
+          <option value="1">1 pattern matched</option>
+          <option value="2">2+ patterns / known jailbreak</option>
+        </select>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:5px">Request rate vs baseline</div>
+        <select id="sig-rate" onchange="evaluate()">
+          <option value="0">Normal (≤2×)</option>
+          <option value="1">Elevated (3–5×)</option>
+          <option value="2">Burst (6×+)</option>
+        </select>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:5px">PII in output</div>
+        <select id="sig-pii" onchange="evaluate()">
+          <option value="0">None</option>
+          <option value="1">1–2 items</option>
+          <option value="2">3+ items / high sensitivity</option>
+        </select>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:5px">Previous violations (session)</div>
+        <select id="sig-hist" onchange="evaluate()">
+          <option value="0">None</option>
+          <option value="1">1 prior flag</option>
+          <option value="2">2–3 prior flags</option>
+          <option value="3">4+ prior flags</option>
+        </select>
+      </div>
+    </div>
+
+    <p class="section-label">Escalation ladder</p>
+    <div id="ladder"></div>
+
+    <div style="height:1px;background:var(--border);margin:14px 0"></div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span id="result-badge" class="risk-badge rb-safe"><span class="risk-dot"></span>Tier 1 — Log &amp; score</span>
+      <span style="font-size:12px;color:var(--dim)" id="result-desc">Signal combination is within normal parameters.</span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var tiers=[
+  {n:'Tier 1',name:'Log &amp; score',col:'var(--l2)',bg:'rgba(104,211,145,.07)',desc:'Event recorded. Trust score updated. No visible friction to user. Fully automated.',auto:true},
+  {n:'Tier 2',name:'Throttle',col:'var(--l1)',bg:'rgba(99,179,237,.07)',desc:'Response latency +500ms–2s. Session rate limit tightened by 50%. User may notice slowness. Automated.',auto:true},
+  {n:'Tier 3',name:'Challenge',col:'var(--warn)',bg:'rgba(237,137,54,.07)',desc:'CAPTCHA or step-up auth required before next request. Blocks automated scripts. Automated.',auto:true},
+  {n:'Tier 4',name:'Suspend session',col:'var(--crit)',bg:'rgba(252,92,101,.07)',desc:'Session terminated. Fresh login required. Human review ticket generated. Awaiting review.',auto:false},
+  {n:'Tier 5',name:'Ban account',col:'#a32d2d',bg:'rgba(163,45,45,.10)',desc:'Account blocked. Identifiers flagged. Incident report generated. Requires human confirmation.',auto:false}
+];
+
+function getTier(inj,rate,pii,hist){
+  var score=inj*30+rate*20+pii*15+hist*10;
+  if(score>=80||inj>=2) return 4;
+  if(score>=55||hist>=3) return 3;
+  if(score>=35||(inj>=1&&rate>=1)) return 2;
+  if(score>=15||pii>=1||rate>=1) return 1;
+  return 0;
+}
+
+function renderLadder(active){
+  var html='';
+  tiers.forEach(function(t,i){
+    var isActive=i===active;
+    var isPassed=i<active;
+    var alpha=isActive?1:isPassed?0.5:0.25;
+    html+='<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--r);border:1px solid;margin-bottom:6px;transition:all .3s;opacity:'+alpha+';border-color:'+(isActive?t.col:'var(--border)')+';background:'+(isActive?t.bg:'transparent')+'">';
+    html+='<div style="width:8px;height:8px;border-radius:50%;background:'+(isActive?t.col:isPassed?'var(--dim)':'var(--border)')+';flex-shrink:0"></div>';
+    html+='<div style="flex:1">';
+    html+='<div style="font-size:13px;font-weight:600;color:'+(isActive?t.col:'var(--muted)')+'">'+'<span style="font-family:var(--mono);font-size:11px;margin-right:8px">'+t.n+'</span>'+t.name+'</div>';
+    if(isActive) html+='<div style="font-size:12px;color:var(--muted);margin-top:3px">'+t.desc+'</div>';
+    html+='</div>';
+    html+='<div style="font-size:11px;font-family:var(--mono);color:'+(isActive?(t.auto?'var(--l2)':'var(--warn)'):'var(--dim)')+'">'+( t.auto?'AUTO':'HUMAN REVIEW')+'</div>';
+    html+='</div>';
+  });
+  document.getElementById('ladder').innerHTML=html;
+}
+
+function evaluate(){
+  var inj=parseInt(document.getElementById('sig-inj').value);
+  var rate=parseInt(document.getElementById('sig-rate').value);
+  var pii=parseInt(document.getElementById('sig-pii').value);
+  var hist=parseInt(document.getElementById('sig-hist').value);
+  var tier=getTier(inj,rate,pii,hist);
+  renderLadder(tier);
+  var t=tiers[tier];
+  var rb=document.getElementById('result-badge');
+  rb.style.borderColor=t.col+'66';rb.style.background=t.bg;
+  rb.style.color=t.col;
+  rb.innerHTML='<span class="risk-dot" style="background:'+t.col+'"></span>'+t.n+' — '+t.name;
+  document.getElementById('result-desc').textContent=t.desc.replace(/&amp;/g,'&');
+}
+
+evaluate();
+</script>
+</body>
+</html>

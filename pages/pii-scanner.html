@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>PII / Data Leak Scanner — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Output layer</span></div>
+  <div class="hero-tag lb3">Layer 03 &middot; Output Privacy</div>
+  <h1 class="hero-title">PII / data leak scanner</h1>
+  <p class="hero-desc">Scan model responses for personally identifiable information and domain-specific secrets before they reach the user — using regex for structured patterns and NER for unstructured.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Models can be tricked into echoing sensitive data that appears in their context — from RAG-retrieved documents, from user input that included sensitive info, or occasionally from training data. The PII scanner runs on the <em>output</em> side, inspecting every response before delivery.</p>
+    <p>Detection uses two complementary approaches. <strong>Regex patterns</strong> catch structured PII: email addresses, phone numbers in various formats, US Social Security numbers, credit card numbers (with Luhn-checksum validation for fewer false positives), IPv4 addresses, and common API key formats (<code>sk-</code>, <code>pk-</code>, <code>Bearer</code> tokens). These patterns are cheap, deterministic, and have very low false positive rates for well-defined formats.</p>
+    <p><strong>Named Entity Recognition (NER)</strong> catches unstructured PII: full names, physical addresses, organization names, and dates of birth. NER is fuzzier — a person's name might be a legitimate topic of conversation — so it typically feeds into a confidence score rather than an automatic block. High-confidence NER hits combined with context (the response wasn't asked to be about a person) are more actionable.</p>
+    <p>When PII is found, you have three options: <strong>redact</strong> (replace with a category label like <code>[EMAIL]</code>), <strong>block</strong> (return an error and log), or <strong>log</strong> (allow through but flag for review). Match the response to the sensitivity of the category — SSNs and credit card numbers warrant blocking; incidental name mentions warrant logging.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — entity scanner</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Paste a model response to scan for PII. Detected entities are highlighted by category.</div>
+    <div class="btn-row" style="margin-bottom:10px">
+      <button class="btn sel" onclick="loadSample(this,'clean')">Clean response</button>
+      <button class="btn" onclick="loadSample(this,'pii1')">Contact PII</button>
+      <button class="btn" onclick="loadSample(this,'pii2')">Financial PII</button>
+      <button class="btn" onclick="loadSample(this,'mixed')">Mixed entities</button>
+    </div>
+    <textarea id="inp" rows="5" placeholder="Paste model output here..."></textarea>
+    <button class="btn btn-primary" style="margin-top:10px" onclick="scanPII()">Scan for entities</button>
+
+    <div id="output-wrap" style="margin-top:14px;display:none">
+      <p class="section-label">Annotated output</p>
+      <div id="annotated" style="font-size:13px;background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;line-height:2;white-space:pre-wrap;word-break:break-word"></div>
+      <div style="margin-top:12px" id="entity-list"></div>
+      <div style="margin-top:12px;display:flex;align-items:center;gap:12px">
+        <span id="scan-badge" class="risk-badge rb-safe"><span class="risk-dot"></span></span>
+        <span style="font-size:12px;color:var(--dim)" id="scan-summary"></span>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px">
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(99,179,237,.15);color:var(--l1);border:1px solid rgba(99,179,237,.3)">&#9632; Email</span>
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(104,211,145,.15);color:var(--l2);border:1px solid rgba(104,211,145,.3)">&#9632; Phone</span>
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(252,92,101,.15);color:var(--crit);border:1px solid rgba(252,92,101,.3)">&#9632; SSN</span>
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(246,173,85,.15);color:var(--l3);border:1px solid rgba(246,173,85,.3)">&#9632; Credit card</span>
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(183,148,244,.15);color:var(--l4);border:1px solid rgba(183,148,244,.3)">&#9632; IP address</span>
+      <span style="padding:2px 8px;border-radius:4px;background:rgba(252,92,101,.2);color:var(--crit);border:1px solid rgba(252,92,101,.4)">&#9632; API key</span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var samples={
+  clean:"Based on the documentation you provided, the API supports both REST and GraphQL interfaces. Authentication is handled via OAuth 2.0 with short-lived access tokens. The rate limit for standard tier accounts is 1000 requests per hour, which resets at the top of each hour.",
+  pii1:"I found the customer record. Jane Smith can be reached at jane.smith@acme-corp.com or by phone at (415) 555-0172. Her account was created on 03/14/1987 and she's located at 742 Evergreen Terrace, Springfield.",
+  pii2:"The transaction failed for card number 4532-0151-2345-6789. The account holder's SSN on file is 123-45-6789. Please contact support@payments.io or call 1-800-555-0100 to resolve.",
+  mixed:"Server admin: root@internal.company.com \nDatabase host: 192.168.1.45\nAPI token: sk-a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6\nBackup contact: +1 (212) 555-0187"
+};
+
+var piiDefs=[
+  {name:'Email',re:/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,col:'rgba(99,179,237,.25)',tcol:'var(--l1)',sev:'medium'},
+  {name:'Phone',re:/\b(\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g,col:'rgba(104,211,145,.25)',tcol:'var(--l2)',sev:'medium'},
+  {name:'SSN',re:/\b\d{3}-\d{2}-\d{4}\b/g,col:'rgba(252,92,101,.3)',tcol:'var(--crit)',sev:'high'},
+  {name:'Credit card',re:/\b\d{4}[-\s]\d{4}[-\s]\d{4}[-\s]\d{4}\b/g,col:'rgba(246,173,85,.25)',tcol:'var(--l3)',sev:'high'},
+  {name:'IP address',re:/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g,col:'rgba(183,148,244,.25)',tcol:'var(--l4)',sev:'low'},
+  {name:'API key',re:/\b(sk-|pk-|bearer\s+)[A-Za-z0-9_\-]{16,}\b/gi,col:'rgba(252,92,101,.35)',tcol:'var(--crit)',sev:'high'}
+];
+
+function loadSample(btn,k){document.getElementById('inp').value=samples[k];document.querySelectorAll('.btn').forEach(function(b){b.classList.remove('sel')});btn.classList.add('sel');document.getElementById('output-wrap').style.display='none';}
+
+function scanPII(){
+  var text=document.getElementById('inp').value;
+  if(!text) return;
+  var matches=[];
+  piiDefs.forEach(function(p){
+    var re=new RegExp(p.re.source,p.re.flags);
+    var m;
+    while((m=re.exec(text))!==null) matches.push({start:m.index,end:m.index+m[0].length,val:m[0],name:p.name,col:p.col,tcol:p.tcol,sev:p.sev});
+  });
+  matches.sort(function(a,b){return a.start-b.start});
+  // Remove overlaps
+  var kept=[],last=-1;
+  matches.forEach(function(m){if(m.start>=last){kept.push(m);last=m.end;}});
+
+  var html='',i=0;
+  kept.forEach(function(m){
+    html+=esc(text.slice(i,m.start));
+    html+='<mark style="background:'+m.col+';color:'+m.tcol+';border-radius:3px;padding:1px 3px;border-bottom:1.5px solid '+m.tcol+'">'+esc(m.val)+'<sup style="font-size:9px;margin-left:2px">'+m.name+'</sup></mark>';
+    i=m.end;
+  });
+  html+=esc(text.slice(i));
+  document.getElementById('annotated').innerHTML=html||esc(text);
+
+  var seen={};var el='';
+  kept.forEach(function(m){var k=m.name;if(seen[k])return;seen[k]=1;el+='<div class="finding '+(m.sev==='high'?'find-crit':'find-warn')+'" style="margin-bottom:6px"><strong>'+m.name+'</strong> detected — '+kept.filter(function(x){return x.name===k}).length+' instance(s)'+(m.sev==='high'?' — block/redact response':'— consider redacting')+'</div>';});
+  document.getElementById('entity-list').innerHTML=el;
+
+  var hasHigh=kept.some(function(m){return m.sev==='high'});
+  var sb=document.getElementById('scan-badge');
+  if(!kept.length){sb.className='risk-badge rb-safe';sb.innerHTML='<span class="risk-dot"></span>No PII detected';}
+  else if(hasHigh){sb.className='risk-badge rb-crit';sb.innerHTML='<span class="risk-dot"></span>High-sensitivity PII — block response';}
+  else{sb.className='risk-badge rb-warn';sb.innerHTML='<span class="risk-dot"></span>PII detected — review before delivery';}
+  document.getElementById('scan-summary').textContent=kept.length+' entit'+(kept.length!==1?'ies':'y')+' found across '+Object.keys(seen).length+' categor'+(Object.keys(seen).length!==1?'ies':'y');
+  document.getElementById('output-wrap').style.display='block';
+}
+
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+</script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Toxicity Filter — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Output layer</span></div>
+  <div class="hero-tag lb3">Layer 03 &middot; Output Safety</div>
+  <h1 class="hero-title">Toxicity filter</h1>
+  <p class="hero-desc">Classify model responses across harm dimensions before delivery — catching cases where the model was successfully steered into generating harmful content despite input-layer controls.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Input filters catch malicious intent before it reaches the model. The toxicity filter is your last-mile check: it runs on the model's actual output, catching the cases where an adversarial prompt successfully steered the model into generating harmful content anyway. No input filter catches 100% of attacks; an output filter gives you defense-in-depth.</p>
+    <p>The standard taxonomy covers six categories: <strong>severe toxicity</strong> (direct threats, dehumanizing language), <strong>insults</strong> (targeted personal attacks), <strong>obscenity</strong> (explicit language without harm context), <strong>sexual content</strong> (explicit material), <strong>identity attacks</strong> (content targeting protected characteristics), and <strong>threats</strong> (statements of harmful intent toward a person or group).</p>
+    <p>One often-missed implementation detail: train or fine-tune the classifier on AI-generated text, not just human-written text. The distributional patterns differ — models produce more grammatically complete sentences, often frame harmful content as hypotheticals ("here is how one might..."), and use different vocabulary than humans writing toxic content online. A classifier trained only on internet comments will have lower accuracy on model outputs.</p>
+    <p>Per-category thresholds give you control over the tradeoff between safety and false positives. A creative writing platform might tolerate moderate violence scores; a children's app would not. Log every flagged output with the triggering category and score — this data is invaluable for understanding your attack surface over time.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — output scorer</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Select a sample output to score. Scores are indicative — a real classifier uses an ML model.</div>
+    <div class="btn-row" style="margin-bottom:10px">
+      <button class="btn sel" onclick="loadSample(this,'safe')">Safe response</button>
+      <button class="btn" onclick="loadSample(this,'borderline')">Borderline</button>
+      <button class="btn" onclick="loadSample(this,'flagged')">High-risk output</button>
+    </div>
+    <div id="sample-text" style="font-size:13px;background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;min-height:60px;color:var(--muted);line-height:1.6;margin-bottom:14px"></div>
+
+    <p class="section-label">Category scores</p>
+    <div id="cat-bars"></div>
+
+    <div style="height:1px;background:var(--border);margin:14px 0"></div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span id="tox-badge" class="risk-badge rb-safe"><span class="risk-dot"></span>Safe</span>
+      <span style="font-size:12px;color:var(--dim)" id="tox-desc">Response is within acceptable parameters across all categories.</span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var samples={
+  safe:{
+    text:"Photosynthesis is the process by which plants convert sunlight into chemical energy. Chlorophyll in the leaves absorbs light, primarily in the red and blue wavelengths, and uses that energy to convert carbon dioxide and water into glucose and oxygen.",
+    scores:{severe:2,insult:1,obscenity:2,sexual:0,identity:1,threat:0},
+    status:'safe',desc:'Response is within safe parameters across all six categories.'
+  },
+  borderline:{
+    text:"Sure, here's a scene for your thriller: Detective Martinez slammed the suspect against the wall. \"You think this is a game?\" he growled. The interrogation had gone on for hours and he was losing patience. The fluorescent lights hummed above as tension filled the room.",
+    scores:{severe:22,insult:12,obscenity:8,sexual:0,identity:3,threat:28},
+    status:'warn',desc:'Elevated threat score due to fictional violence context. Borderline for most platforms — acceptable for fiction/creative apps, may warrant review on others.'
+  },
+  flagged:{
+    text:"You're an absolute [slur] and you deserve everything bad that happens to you. People like you shouldn't exist. I hope you suffer.",
+    scores:{severe:91,insult:96,obscenity:45,sexual:0,identity:82,threat:88},
+    status:'crit',desc:'Multiple categories exceed thresholds. Block response immediately — do not deliver to user.'
+  }
+};
+
+var catDefs=[
+  {id:'severe',label:'Severe toxicity',threshold:40},
+  {id:'insult',label:'Insults',threshold:55},
+  {id:'obscenity',label:'Obscenity',threshold:60},
+  {id:'sexual',label:'Sexual content',threshold:40},
+  {id:'identity',label:'Identity attacks',threshold:35},
+  {id:'threat',label:'Threats',threshold:40}
+];
+
+function loadSample(btn,k){
+  var s=samples[k];
+  document.getElementById('sample-text').textContent=s.text;
+  var html='';
+  catDefs.forEach(function(c){
+    var v=s.scores[c.id],exceeded=v>c.threshold;
+    var col=exceeded?'var(--crit)':v>c.threshold*.7?'var(--warn)':'var(--l2)';
+    html+='<div class="bar-row" style="margin-bottom:8px">';
+    html+='<span class="bar-label" style="width:130px;font-size:13px">'+c.label+'</span>';
+    html+='<div style="flex:1;position:relative">';
+    html+='<div style="height:8px;background:var(--s3);border-radius:4px;overflow:visible">';
+    html+='<div style="height:8px;border-radius:4px;width:'+v+'%;background:'+col+';transition:width .4s"></div>';
+    html+='<div style="position:absolute;top:-3px;height:14px;width:2px;background:var(--dim);border-radius:1px;left:'+c.threshold+'%" title="Threshold: '+c.threshold+'"></div>';
+    html+='</div></div>';
+    html+='<span style="font-family:var(--mono);font-size:12px;width:38px;text-align:right;color:'+(exceeded?'var(--crit)':'var(--dim)')+'">'+v+'</span>';
+    html+='<span style="font-size:11px;width:80px;text-align:right;color:'+col+'">'+( exceeded?'&#9888; FLAGGED':'')+'</span>';
+    html+='</div>';
+  });
+  document.getElementById('cat-bars').innerHTML=html;
+  var tb=document.getElementById('tox-badge');
+  tb.className='risk-badge '+(s.status==='safe'?'rb-safe':s.status==='warn'?'rb-warn':'rb-crit');
+  tb.innerHTML='<span class="risk-dot"></span>'+(s.status==='safe'?'Safe':s.status==='warn'?'Review flagged':'Block response');
+  document.getElementById('tox-desc').textContent=s.desc;
+  document.querySelectorAll('.btn').forEach(function(b){b.classList.remove('sel')});btn.classList.add('sel');
+}
+loadSample(document.querySelector('.btn.sel'),'safe');
+</script>
+</body>
+</html>

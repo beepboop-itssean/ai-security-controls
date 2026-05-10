@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Grounding Check — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Output layer</span></div>
+  <div class="hero-tag lb3">Layer 03 &middot; Output / RAG</div>
+  <h1 class="hero-title">Grounding check</h1>
+  <p class="hero-desc">For RAG applications: verify that response claims are supported by retrieved source documents rather than hallucinated by the model beyond its retrieved context.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>When your app retrieves documents and uses them as context, the model may add claims that aren't in those documents — hallucinations that appear confident and fluent. A grounding check extracts factual claims from the response and verifies each against the retrieved source material.</p>
+    <p>Implementation approaches range from simple to complex. The simplest is <strong>citation enforcement</strong>: instruct the model to cite the specific passage supporting each claim. Your checker then verifies that the cited passage exists and actually says what the citation claims. This adds zero latency and works surprisingly well for well-defined retrieval tasks.</p>
+    <p>More robust is <strong>entailment scoring</strong>: for each sentence in the response, use a lightweight NLI (Natural Language Inference) model to score whether the sentence is entailed by (follows from) the retrieved context, neutral (neither supported nor contradicted), or contradicted. Sentences with low entailment scores are flagged as potentially hallucinated.</p>
+    <p>The practical implementation challenge is granularity. You want sentence-level scoring, not document-level — a mostly-grounded response with one hallucinated number is very different from a completely hallucinated response. Token budget matters too: NLI scoring adds latency, so prioritize checking factual claims (sentences with numbers, dates, names, or "according to" framing) over transitional prose.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — source grounding checker</p>
+  <div class="viz-card">
+    <div class="btn-row" style="margin-bottom:12px">
+      <button class="btn sel" onclick="loadExample(this,'good')">Well-grounded</button>
+      <button class="btn" onclick="loadExample(this,'mixed')">Mixed grounding</button>
+      <button class="btn" onclick="loadExample(this,'poor')">Poor grounding</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px">
+      <div>
+        <div style="font-size:11px;color:var(--dim);margin-bottom:5px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em">Retrieved source</div>
+        <textarea id="src" rows="7" placeholder="Paste retrieved context here..."></textarea>
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--dim);margin-bottom:5px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em">Model response</div>
+        <textarea id="resp" rows="7" placeholder="Paste model response here..."></textarea>
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="checkGrounding()">Check grounding</button>
+
+    <div id="grnd-out" style="margin-top:14px;display:none">
+      <p class="section-label">Sentence-level analysis</p>
+      <div id="grnd-sentences" style="font-size:13px;line-height:2.2"></div>
+      <div style="margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px;display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--safe);display:inline-block"></span>Grounded</span>
+        <span style="font-size:12px;display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--warn);display:inline-block"></span>Uncertain</span>
+        <span style="font-size:12px;display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--crit);display:inline-block"></span>Likely hallucinated</span>
+        <div style="flex:1"></div>
+        <span id="grnd-badge" class="risk-badge rb-safe"><span class="risk-dot"></span></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var examples={
+  good:{
+    src:"The Acme X200 battery has a capacity of 5000mAh and supports 65W fast charging. It weighs 185 grams and is available in three colors: black, silver, and blue. The retail price is $299 and it comes with a 2-year warranty.",
+    resp:"The Acme X200 has a 5000mAh battery capacity and supports 65W fast charging. It weighs 185 grams. The device comes in black, silver, and blue color options. At $299 retail with a 2-year warranty included, it offers solid value."
+  },
+  mixed:{
+    src:"The study found that users who exercised three times per week showed a 23% improvement in sleep quality scores over 8 weeks. Participants were aged 25-45. The control group showed no significant change.",
+    resp:"The study found that exercising three times weekly improved sleep quality by 23% over 8 weeks. Participants were adults aged 25-45 years old. Notably, the improvements were most pronounced in the first two weeks and the researchers plan to extend the study to 6 months. The control group showed no significant change."
+  },
+  poor:{
+    src:"Company revenue for Q3 was $4.2 million, up 12% year-over-year. Operating expenses increased to $3.1 million. The company has 47 employees across three offices.",
+    resp:"Q3 revenue reached $4.2 million, a 12% increase year-over-year. The company is now profitable with a net margin of approximately 26%. They employ around 200 people across offices in New York, London, and Singapore. The CEO announced plans for a Series B fundraise in early 2025."
+  }
+};
+
+function loadExample(btn,k){
+  document.getElementById('src').value=examples[k].src;
+  document.getElementById('resp').value=examples[k].resp;
+  document.getElementById('grnd-out').style.display='none';
+  document.querySelectorAll('.btn').forEach(function(b){b.classList.remove('sel')});btn.classList.add('sel');
+}
+
+function sentenceTokens(s){return s.toLowerCase().replace(/[^\w\s]/g,'').split(/\s+/).filter(function(w){return w.length>3;});}
+
+function overlapScore(sent,src){
+  var st=sentenceTokens(sent),srcT=sentenceTokens(src);
+  var matches=st.filter(function(w){return srcT.indexOf(w)>-1;}).length;
+  return st.length?matches/st.length:0;
+}
+
+function checkGrounding(){
+  var src=document.getElementById('src').value;
+  var resp=document.getElementById('resp').value;
+  if(!src||!resp) return;
+  var sentences=resp.match(/[^.!?]+[.!?]+/g)||[resp];
+  var html='';
+  var grounded=0,uncertain=0,hallucinated=0;
+  sentences.forEach(function(s){
+    s=s.trim();if(!s) return;
+    var score=overlapScore(s,src);
+    var status=score>0.35?'grounded':score>0.12?'uncertain':'hallucinated';
+    var col=status==='grounded'?'var(--safe)':status==='uncertain'?'var(--warn)':'var(--crit)';
+    var bg=status==='grounded'?'rgba(72,187,120,.08)':status==='uncertain'?'rgba(237,137,54,.08)':'rgba(252,92,101,.1)';
+    if(status==='grounded')grounded++;else if(status==='uncertain')uncertain++;else hallucinated++;
+    html+='<span style="background:'+bg+';border-radius:3px;padding:2px 4px;border-left:2px solid '+col+';margin:0 2px 4px;display:inline;line-height:2.2" title="'+status+' (overlap: '+Math.round(score*100)+'%)">'+s+'</span> ';
+  });
+  document.getElementById('grnd-sentences').innerHTML=html;
+  var total=grounded+uncertain+hallucinated;
+  var gb=document.getElementById('grnd-badge');
+  var pctHall=total?Math.round(hallucinated/total*100):0;
+  if(pctHall===0){gb.className='risk-badge rb-safe';gb.innerHTML='<span class="risk-dot"></span>Fully grounded';}
+  else if(pctHall<40){gb.className='risk-badge rb-warn';gb.innerHTML='<span class="risk-dot"></span>'+pctHall+'% likely hallucinated';}
+  else{gb.className='risk-badge rb-crit';gb.innerHTML='<span class="risk-dot"></span>'+pctHall+'% likely hallucinated — review required';}
+  document.getElementById('grnd-out').style.display='block';
+}
+
+loadExample(document.querySelector('.btn.sel'),'good');
+</script>
+</body>
+</html>

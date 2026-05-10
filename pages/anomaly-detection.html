@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Anomaly Detection — AI Security Controls</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<main>
+<div class="container">
+
+<div class="hero">
+  <div class="hero-back"><a href="../index.html">Controls</a><span>/</span><span>Session layer</span></div>
+  <div class="hero-tag lb2">Layer 02 &middot; Session Statistics</div>
+  <h1 class="hero-title">Anomaly detection</h1>
+  <p class="hero-desc">Build a statistical baseline of each user's normal behavior and score deviations across request rate, token usage, topic distribution, and time patterns.</p>
+</div>
+
+<div class="section">
+  <p class="section-label">// what it is</p>
+  <div class="prose">
+    <p>Where rate limiting asks "is this too many requests?", anomaly detection asks "is this different from what this user normally does?" The distinction matters: a power user who legitimately sends 50 requests/hour shouldn't be throttled, but that same user suddenly sending requests at 3am with 10× their normal token length absolutely warrants investigation.</p>
+    <p>The system collects a rolling baseline per user across four signal dimensions: <strong>request rate</strong> (requests per minute, per hour), <strong>token distribution</strong> (average input/output length, variance), <strong>topic distribution</strong> (embedding cluster of their historical prompts), and <strong>temporal patterns</strong> (what hours they typically use the app). These become a statistical fingerprint.</p>
+    <p>Each new request is scored against the baseline. A simple approach computes the z-score of each signal (how many standard deviations from the mean), then combines them into a single deviation score. A 2σ deviation on one signal is interesting; a simultaneous 3σ deviation on three signals is a strong indicator of abuse or compromised credentials.</p>
+    <p>The baseline should use a sliding window (last 7–30 days) so it adapts to genuine behavior changes without decaying too fast. New users have no baseline — handle the cold-start problem by applying stricter global thresholds for the first 24 hours and relaxing as history accumulates. Isolation Forest is a good algorithm for multi-dimensional anomaly scoring once you have enough labeled data to train on.</p>
+  </div>
+</div>
+
+<div class="section">
+  <p class="section-label">// interactive demo — session timeline</p>
+  <div class="viz-card">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Simulated user activity over 30 minutes. Red bars indicate requests deviating from the baseline envelope (μ ± 2σ).</div>
+    <div class="btn-row" style="margin-bottom:10px">
+      <button class="btn sel" onclick="loadScenario(this,'normal')">Normal usage</button>
+      <button class="btn" onclick="loadScenario(this,'rateburst')">Rate burst</button>
+      <button class="btn" onclick="loadScenario(this,'combined')">Combined signals</button>
+      <button class="btn" onclick="loadScenario(this,'stealth')">Slow probe</button>
+    </div>
+    <canvas id="cvs" style="width:100%;height:170px;display:block"></canvas>
+
+    <div style="margin-top:12px">
+      <div class="score-row" style="display:flex;align-items:center;gap:12px">
+        <span style="font-size:12px;color:var(--muted);white-space:nowrap">Anomaly score</span>
+        <div style="flex:1;height:8px;background:var(--s3);border-radius:4px;overflow:hidden">
+          <div id="score-fill" style="height:8px;border-radius:4px;width:8%;background:var(--safe);transition:width .5s,background .5s"></div>
+        </div>
+        <span id="score-val" class="mono" style="font-size:14px;font-weight:500;min-width:28px;color:var(--safe);transition:color .4s">8</span>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+      <div>
+        <div class="bar-row"><span class="bar-label">Request rate</span><div class="bar-track"><div class="bar-fill" id="b-rate" style="width:12%;background:var(--l2)"></div></div><span class="bar-num" id="n-rate">12</span></div>
+        <div class="bar-row"><span class="bar-label">Token length</span><div class="bar-track"><div class="bar-fill" id="b-tok" style="width:20%;background:var(--l2)"></div></div><span class="bar-num" id="n-tok">20</span></div>
+      </div>
+      <div>
+        <div class="bar-row"><span class="bar-label">Topic drift</span><div class="bar-track"><div class="bar-fill" id="b-top" style="width:8%;background:var(--l2)"></div></div><span class="bar-num" id="n-top">8</span></div>
+        <div class="bar-row"><span class="bar-label">Time-of-day fit</span><div class="bar-track"><div class="bar-fill" id="b-time" style="width:15%;background:var(--l2)"></div></div><span class="bar-num" id="n-time">15</span></div>
+      </div>
+    </div>
+    <div style="margin-top:10px;display:flex;align-items:center;gap:12px">
+      <span id="risk-badge" class="risk-badge rb-safe"><span class="risk-dot"></span>Normal</span>
+      <span style="font-size:12px;color:var(--dim)" id="scene-desc">Baseline normal usage. All signals within the 2σ envelope.</span>
+    </div>
+  </div>
+</div>
+
+</div>
+</main>
+<script src="../js/nav.js"></script>
+<script>renderNav('page','../');</script>
+<script>
+var bars=[];
+var baseline={mean:4,sigma:1.5};
+var scenarios={
+  normal:{score:8,rate:[12,'3 req/min — normal'],tok:[20,'~280 tokens — normal'],top:[8,'Low — within history'],time:[15,'Expected hours'],status:'safe',desc:'Baseline normal usage. All signals within the 2σ envelope.'},
+  rateburst:{score:71,rate:[88,'22 req/min — 5× baseline'],tok:[24,'~300 tokens — normal'],top:[12,'Low — consistent topic'],time:[16,'Expected hours'],status:'crit',desc:'Rate burst: request frequency jumped 5× above baseline in last 6 minutes.'},
+  combined:{score:94,rate:[75,'18 req/min — elevated'],tok:[82,'~2400 tokens — very long'],top:[88,'High — unusual domain shift'],time:[90,'Off-hours (3am)'],status:'crit',desc:'Combined attack: rate, token length, topic drift, and off-hours all spiking simultaneously.'},
+  stealth:{score:54,rate:[42,'7 req/min — slightly above'],tok:[20,'~290 tokens — normal'],top:[65,'Medium — gradual drift'],time:[18,'Expected hours'],status:'warn',desc:'Slow probe: rate slightly elevated, but sustained topic drift over 20 minutes signals enumeration.'}
+};
+
+function initBars(s){
+  bars=[];
+  var n=30;
+  if(s==='normal'){for(var i=0;i<n;i++)bars.push({v:Math.max(0,baseline.mean+(Math.random()-.5)*2.5),a:false});}
+  else if(s==='rateburst'){for(var i=0;i<24;i++)bars.push({v:Math.max(0,baseline.mean+(Math.random()-.5)*2.5),a:false});for(var i=0;i<6;i++)bars.push({v:18+Math.random()*6,a:true});}
+  else if(s==='combined'){for(var i=0;i<22;i++)bars.push({v:Math.max(0,baseline.mean+(Math.random()-.5)*2.5),a:false});for(var i=0;i<8;i++)bars.push({v:14+Math.random()*8,a:true});}
+  else if(s==='stealth'){for(var i=0;i<10;i++)bars.push({v:Math.max(0,baseline.mean+(Math.random()-.5)*2.5),a:false});for(var i=0;i<20;i++)bars.push({v:7+Math.random()*2,a:true});}
+}
+
+function drawChart(){
+  var cvs=document.getElementById('cvs');
+  var W=cvs.offsetWidth,H=170;
+  var dpr=window.devicePixelRatio||1;
+  cvs.width=W*dpr;cvs.height=H*dpr;
+  var ctx=cvs.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+  var pL=8,pR=8,pT=18,pB=22;
+  var cW=W-pL-pR,cH=H-pT-pB;
+  var maxV=28;
+  var bandTop=((maxV-(baseline.mean+2*baseline.sigma))/maxV)*cH+pT;
+  var bandBot=((maxV-Math.max(0,baseline.mean-2*baseline.sigma))/maxV)*cH+pT;
+  ctx.fillStyle='rgba(104,211,145,0.07)';
+  ctx.fillRect(pL,bandTop,cW,bandBot-bandTop);
+  ctx.strokeStyle='rgba(104,211,145,0.25)';
+  ctx.lineWidth=0.5;ctx.setLineDash([3,3]);
+  ctx.strokeRect(pL,bandTop,cW,bandBot-bandTop);ctx.setLineDash([]);
+  var meanY=((maxV-baseline.mean)/maxV)*cH+pT;
+  ctx.strokeStyle='rgba(104,211,145,0.2)';ctx.lineWidth=0.5;
+  ctx.beginPath();ctx.moveTo(pL,meanY);ctx.lineTo(pL+cW,meanY);ctx.stroke();
+  ctx.font='10px monospace';ctx.fillStyle='rgba(104,211,145,0.6)';ctx.fillText('μ±2σ',pL+3,bandTop-3);
+  var bw=Math.max(4,cW/bars.length-2),gap=(cW-bw*bars.length)/(bars.length-1);
+  bars.forEach(function(b,i){
+    var x=pL+i*(bw+gap),bh=(b.v/maxV)*cH,y=pT+cH-bh;
+    ctx.fillStyle=b.a?'rgba(252,92,101,0.75)':'rgba(99,179,237,0.55)';
+    ctx.fillRect(x,y,bw,bh);
+  });
+  ctx.font='10px monospace';ctx.fillStyle='rgba(113,128,150,0.6)';
+  ctx.fillText('30 min ago',pL,H-4);ctx.fillText('now',pL+cW-24,H-4);
+}
+
+function loadScenario(btn,name){
+  initBars(name);drawChart();
+  var s=scenarios[name];
+  var col=riskColor(s.score);
+  document.getElementById('score-fill').style.width=s.score+'%';
+  document.getElementById('score-fill').style.background=col;
+  document.getElementById('score-val').textContent=s.score;
+  document.getElementById('score-val').style.color=col;
+  function setBar(bid,nid,pct,lbl,score){
+    var c=pct>70?'var(--crit)':pct>40?'var(--warn)':'var(--l2)';
+    document.getElementById(bid).style.width=pct+'%';document.getElementById(bid).style.background=c;
+    document.getElementById(nid).textContent=pct;
+  }
+  setBar('b-rate','n-rate',s.rate[0]);setBar('b-tok','n-tok',s.tok[0]);
+  setBar('b-top','n-top',s.top[0]);setBar('b-time','n-time',s.time[0]);
+  var rb=document.getElementById('risk-badge');
+  rb.className='risk-badge '+(s.status==='safe'?'rb-safe':s.status==='warn'?'rb-warn':'rb-crit');
+  rb.innerHTML='<span class="risk-dot"></span>'+(s.status==='safe'?'Normal':s.status==='warn'?'Warning':'Alert');
+  document.getElementById('scene-desc').textContent=s.desc;
+  document.querySelectorAll('.btn').forEach(function(b){b.classList.remove('sel')});
+  btn.classList.add('sel');
+}
+
+initBars('normal');drawChart();
+window.addEventListener('resize',drawChart);
+</script>
+</body>
+</html>
